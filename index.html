@@ -65,6 +65,10 @@
       place-items:center;
     }
 
+    .avatar-wrap picture{
+      display: contents;
+    }
+
     .avatar-img{
       width: 44px;
       height: 44px;
@@ -354,6 +358,11 @@
       }
     }
 
+    @media (prefers-reduced-motion: reduce){
+      .confetti{ display:none !important; }
+      .confetti i{ animation: none; }
+    }
+
     @media (max-width: 860px){
       .grid{ grid-template-columns: 1fr; }
       h1{ font-size: 28px; }
@@ -367,14 +376,17 @@
     <div class="topbar">
       <div class="issued">
         <div class="avatar-wrap" aria-label="Recipient photo">
-          <img class="avatar-img" id="avatarImg" src="assets/partner-icon.png" alt="Recipient photo" />
+          <picture>
+            <source id="avatarSource" srcset="assets/partner-icon.webp" type="image/webp" />
+            <img class="avatar-img" id="avatarImg" src="assets/partner-icon.png" width="44" height="44" alt="Recipient photo" />
+          </picture>
           <span class="avatar-fallback" id="avatarFallback" style="display:none;">PL</span>
         </div>
 
         <div class="issued-text">
           <div class="line1">
             This badge was issued to
-            <a class="name" href="#" id="recipientLink">Phan Le Thao Nhi</a>
+            <span class="name" id="recipientLink">Phan Le Thao Nhi</span>
           </div>
           <div class="line2">Date issued: <span id="issueDate">27 February 2026</span></div>
         </div>
@@ -389,7 +401,10 @@
     <div class="main">
       <div class="grid">
         <div class="badge-card">
-          <img class="badge-img" id="badgeImg" src="assets/loyalty-badge.png" alt="Loyalty Badge artwork" />
+          <picture>
+            <source id="badgeSource" srcset="assets/loyalty-badge.webp" type="image/webp" />
+            <img class="badge-img" id="badgeImg" src="assets/loyalty-badge.png" width="520" height="780" alt="Loyalty Badge artwork" />
+          </picture>
         </div>
 
         <div>
@@ -446,7 +461,7 @@
     </div>
   </div>
 
-  <div class="modal-backdrop" id="modalBackdrop" role="dialog" aria-modal="true" aria-labelledby="modalTitle">
+  <div class="modal-backdrop" id="modalBackdrop" role="dialog" aria-modal="true" aria-labelledby="modalTitle" aria-describedby="modalBody">
     <div class="modal">
       <h3 id="modalTitle">Verification</h3>
       <p id="modalBody"></p>
@@ -461,7 +476,7 @@
   <script>
     const DATA = {
       recipientName: "Phan Le Thao Nhi",
-      recipientUrl: "#",
+      recipientUrl: "",
       issuerName: "Faiz Krisnadi",
       issuerUrl: "https://faizkrisnadi.com",
       issueDate: "27 February 2026",
@@ -470,7 +485,9 @@
       description:
         "A commemorative badge recognizing loyalty, care, and consistency over time.",
       avatarImage: "assets/partner-icon.png",
-      badgeImage: "assets/loyalty-badge.png"
+      avatarWebp: "assets/partner-icon.webp",
+      badgeImage: "assets/loyalty-badge.png",
+      badgeWebp: "assets/loyalty-badge.webp"
     };
 
     const $ = (id) => document.getElementById(id);
@@ -483,8 +500,37 @@
       return (a + b).toUpperCase();
     }
 
-    $("recipientLink").textContent = DATA.recipientName;
-    $("recipientLink").href = DATA.recipientUrl;
+    function isValidHttpUrl(value){
+      if (!value || value === "#") return false;
+      try{
+        const url = new URL(value, window.location.href);
+        return url.protocol === "http:" || url.protocol === "https:";
+      }catch{
+        return false;
+      }
+    }
+
+    function renderRecipient(){
+      const current = $("recipientLink");
+      if (!current) return;
+      const shouldLink = isValidHttpUrl(DATA.recipientUrl);
+      const tag = shouldLink ? "A" : "SPAN";
+      let targetEl = current;
+      if (current.tagName !== tag) {
+        targetEl = document.createElement(tag.toLowerCase());
+        targetEl.className = "name";
+        targetEl.id = "recipientLink";
+        current.replaceWith(targetEl);
+      }
+      targetEl.textContent = DATA.recipientName;
+      if (shouldLink) {
+        targetEl.href = DATA.recipientUrl;
+        targetEl.target = "_blank";
+        targetEl.rel = "noopener noreferrer";
+      }
+    }
+
+    renderRecipient();
     $("issuerLink").textContent = DATA.issuerName;
     $("issuerLink").href = DATA.issuerUrl;
     $("issueDate").textContent = DATA.issueDate;
@@ -492,27 +538,60 @@
     $("description").textContent = DATA.description;
     $("verificationId").textContent = DATA.verificationId;
 
-    $("avatarImg").src = DATA.avatarImage;
-    $("badgeImg").src = DATA.badgeImage;
-
+    const avatarImg = $("avatarImg");
+    const avatarSource = $("avatarSource");
     const fallback = $("avatarFallback");
     fallback.textContent = initials(DATA.recipientName);
 
-    $("avatarImg").addEventListener("error", () => {
-      $("avatarImg").style.display = "none";
+    function showAvatarFallback(){
+      avatarImg.style.display = "none";
+      if (avatarSource) avatarSource.removeAttribute("srcset");
+      if (avatarImg.parentElement && avatarImg.parentElement.tagName === "PICTURE") {
+        avatarImg.parentElement.style.display = "none";
+      }
       fallback.style.display = "inline";
-    });
+    }
+
+    avatarImg.addEventListener("error", showAvatarFallback);
+
+    if (avatarSource && DATA.avatarWebp) {
+      avatarSource.srcset = DATA.avatarWebp;
+    }
+    avatarImg.src = DATA.avatarImage;
+
+    if (avatarImg.complete && avatarImg.naturalWidth === 0) {
+      showAvatarFallback();
+    }
+
+    const badgeSource = $("badgeSource");
+    if (badgeSource && DATA.badgeWebp) {
+      badgeSource.srcset = DATA.badgeWebp;
+    }
+    $("badgeImg").src = DATA.badgeImage;
 
     const modalBackdrop = $("modalBackdrop");
     const modalBody = $("modalBody");
+    const closeModalBtn = $("closeModalBtn");
+    let lastFocusedElement = null;
+
+    function isModalOpen(){
+      return modalBackdrop.style.display === "flex";
+    }
 
     function openModal(text){
+      lastFocusedElement = document.activeElement instanceof HTMLElement ? document.activeElement : null;
       modalBody.textContent = text;
       modalBackdrop.style.display = "flex";
+      closeModalBtn.focus();
     }
 
     function closeModal(){
+      if (!isModalOpen()) return;
       modalBackdrop.style.display = "none";
+      if (lastFocusedElement && typeof lastFocusedElement.focus === "function") {
+        lastFocusedElement.focus();
+      }
+      lastFocusedElement = null;
     }
 
     $("verifyBtn").addEventListener("click", () => {
@@ -522,9 +601,19 @@
       );
     });
 
-    $("closeModalBtn").addEventListener("click", closeModal);
+    closeModalBtn.addEventListener("click", closeModal);
     modalBackdrop.addEventListener("click", (e) => {
       if (e.target === modalBackdrop) closeModal();
+    });
+    document.addEventListener("keydown", (e) => {
+      if (!isModalOpen()) return;
+      if (e.key === "Escape") {
+        e.preventDefault();
+        closeModal();
+      } else if (e.key === "Tab") {
+        e.preventDefault();
+        closeModalBtn.focus();
+      }
     });
 
     $("copyBtn").addEventListener("click", async () => {
@@ -537,35 +626,52 @@
     });
 
     const confettiLayer = $("confetti");
+    const reducedMotionQuery = window.matchMedia("(prefers-reduced-motion: reduce)");
+    let confettiTimer = null;
 
     function celebrate(){
-      confettiLayer.innerHTML = "";
+      if (confettiTimer !== null) {
+        clearTimeout(confettiTimer);
+        confettiTimer = null;
+      }
+      confettiLayer.replaceChildren();
+
+      if (reducedMotionQuery.matches) {
+        confettiLayer.style.display = "none";
+        openModal("Celebrated! Congratulations to " + DATA.recipientName + " on earning the " + DATA.badgeTitle + ".");
+        return;
+      }
+
       confettiLayer.style.display = "block";
 
       const n = 140;
       const w = window.innerWidth;
+      let maxEndMs = 0;
       for(let i=0;i<n;i++){
         const piece = document.createElement("i");
         const left = Math.random() * w;
         const dx = (Math.random() * 220 - 110) + "px";
         const rot = (Math.random() * 720 - 360) + "deg";
-        const dur = (Math.random() * 1.6 + 1.8).toFixed(2) + "s";
-        const delay = (Math.random() * 0.25).toFixed(2) + "s";
+        const durSec = Math.random() * 1.6 + 1.8;
+        const delaySec = Math.random() * 0.25;
+        maxEndMs = Math.max(maxEndMs, Math.ceil((durSec + delaySec) * 1000));
 
         piece.style.left = left + "px";
         piece.style.setProperty("--dx", dx);
         piece.style.setProperty("--rot", rot);
-        piece.style.animationDuration = dur;
-        piece.style.animationDelay = delay;
+        piece.style.animationDuration = durSec.toFixed(2) + "s";
+        piece.style.animationDelay = delaySec.toFixed(2) + "s";
         piece.style.background = "hsl(" + Math.floor(Math.random() * 360) + " 90% 55%)";
 
         confettiLayer.appendChild(piece);
       }
 
-      setTimeout(() => {
+      const cleanupMs = Math.max(3700, maxEndMs + 100);
+      confettiTimer = setTimeout(() => {
         confettiLayer.style.display = "none";
-        confettiLayer.innerHTML = "";
-      }, 3200);
+        confettiLayer.replaceChildren();
+        confettiTimer = null;
+      }, cleanupMs);
     }
 
     $("celebrateBtn").addEventListener("click", celebrate);
