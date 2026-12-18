@@ -1,0 +1,137 @@
+name: Verify static site
+
+on:
+  push:
+  pull_request:
+
+permissions:
+  contents: read
+
+jobs:
+  verify:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Setup Node.js
+        uses: actions/setup-node@v4
+        with:
+          node-version: "22"
+
+      - name: Validate assets, inline scripts, and email canonical domain
+        run: |
+          node <<'EOF'
+          const fs = require("node:fs");
+          const os = require("node:os");
+          const path = require("node:path");
+          const { execFileSync } = require("node:child_process");
+
+          const root = process.cwd();
+          const indexPath = path.join(root, "index.html");
+          const emailPath = path.join(root, "email-loyalty-badge.html");
+
+          const indexHtml = fs.readFileSync(indexPath, "utf8");
+          const emailHtml = fs.readFileSync(emailPath, "utf8");
+
+          function assertLocalAssetExists(relPath, sourceLabel) {
+            const cleanPath = relPath.split(/[?#]/)[0].trim();
+            if (!cleanPath) return;
+            const resolved = path.resolve(root, cleanPath);
+            if (!resolved.startsWith(root + path.sep) && resolved !== root) {
+              throw new Error(`${sourceLabel}: path escapes repository root: ${relPath}`);
+            }
+            if (!fs.existsSync(resolved) || !fs.statSync(resolved).isFile()) {
+              throw new Error(`${sourceLabel}: missing referenced local asset: ${relPath}`);
+            }
+            if (fs.statSync(resolved).size === 0) {
+              throw new Error(`${sourceLabel}: referenced local asset is empty: ${relPath}`);
+            }
+          }
+
+          function isExternalOrSpecial(ref) {
+            return /^(?:https?:|mailto:|tel:|data:|javascript:|#|\/\/)/i.test(ref.trim());
+          }
+
+          // 1. Validate all local asset paths referenced in index.html (HTML attrs + JS asset strings)
+          const checkedIndexAssets = new Set();
+
+          for (const match of indexHtml.matchAll(/\bsrc\s*=\s*"([^"]+)"/gi)) {
+            const ref = match[1].trim();
+            if (!isExternalOrSpecial(ref)) {
+              checkedIndexAssets.add(ref);
+              assertLocalAssetExists(ref, "index.html src");
+            }
+          }
+
+          for (const match of indexHtml.matchAll(/\bsrcset\s*=\s*"([^"]+)"/gi)) {
+            for (const candidate of match[1].split(",")) {
+              const ref = candidate.trim().split(/\s+/)[0];
+              if (ref && !isExternalOrSpecial(ref)) {
+                checkedIndexAssets.add(ref);
+                assertLocalAssetExists(ref, "index.html srcset");
+              }
+            }
+          }
+
+          for (const match of indexHtml.matchAll(/["'](assets\/[^"']+)["']/g)) {
+            const ref = match[1].trim();
+            checkedIndexAssets.add(ref);
+            assertLocalAssetExists(ref, "index.html asset string");
+          }
+
+          if (checkedIndexAssets.size === 0) {
+            throw new Error("index.html: expected at least one local asset reference");
+          }
+          console.log(`Verified ${checkedIndexAssets.size} local asset path(s) in index.html:`, [...checkedIndexAssets]);
+
+          // 2. Parse embedded <script> blocks in index.html via node --check
+          const scriptMatches = [...indexHtml.matchAll(/<script(?![^>]*\bsrc\s*=)[^>]*>([\s\S]*?)<\/script>/gi)];
+          if (scriptMatches.length === 0) {
+            throw new Error("index.html: expected at least one embedded <script> block");
+          }
+
+          const tmpDir = fs.mkdtempSync(path.join(os.tmpdir(), "verify-scripts-"));
+          try {
+            scriptMatches.forEach((match, idx) => {
+              const tmpFile = path.join(tmpDir, `inline-script-${idx + 1}.js`);
+              fs.writeFileSync(tmpFile, match[1], "utf8");
+              execFileSync(process.execPath, ["--check", tmpFile], { stdio: "inherit" });
+            });
+            console.log(`Verified ${scriptMatches.length} embedded <script> block(s) with node --check.`);
+          } finally {
+            fs.rmSync(tmpDir, { recursive: true, force: true });
+          }
+
+          // 3. Verify email-loyalty-badge.html uses the canonical domain
+          const CANONICAL_ORIGIN = "https://badge.faizkrisnadi.com";
+
+          if (/pages\.dev/i.test(emailHtml)) {
+            throw new Error("email-loyalty-badge.html: found disallowed pages.dev URL");
+          }
+
+          const emailSrcs = [...emailHtml.matchAll(/<img\b[^>]*\bsrc\s*=\s*"([^"]+)"/gi)].map((m) => m[1].trim());
+          const emailHrefs = [...emailHtml.matchAll(/<a\b[^>]*\bhref\s*=\s*"([^"]+)"/gi)].map((m) => m[1].trim());
+
+          if (emailSrcs.length === 0 || emailHrefs.length === 0) {
+            throw new Error("email-loyalty-badge.html: expected both <img> src and <a> href attributes");
+          }
+
+          for (const src of emailSrcs) {
+            if (!src.startsWith(CANONICAL_ORIGIN + "/")) {
+              throw new Error(`email-loyalty-badge.html: image src does not use canonical domain (${CANONICAL_ORIGIN}): ${src}`);
+            }
+            const relAsset = src.slice(CANONICAL_ORIGIN.length + 1);
+            assertLocalAssetExists(relAsset, "email-loyalty-badge.html canonical asset");
+          }
+
+          for (const href of emailHrefs) {
+            if (href !== CANONICAL_ORIGIN && !href.startsWith(CANONICAL_ORIGIN + "/")) {
+              throw new Error(`email-loyalty-badge.html: link href does not use canonical domain (${CANONICAL_ORIGIN}): ${href}`);
+            }
+          }
+
+          console.log(
+            `Verified email-loyalty-badge.html canonical domain (${CANONICAL_ORIGIN}) across ${emailSrcs.length} image(s) and ${emailHrefs.length} link(s).`
+          );
+          EOF
