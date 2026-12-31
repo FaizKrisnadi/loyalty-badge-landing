@@ -616,13 +616,39 @@
       }
     });
 
-    $("copyBtn").addEventListener("click", async () => {
+    function copyWithSelection(text){
+      const holder = document.createElement("textarea");
+      holder.value = text;
+      holder.setAttribute("readonly", "");
+      holder.style.position = "fixed";
+      holder.style.top = "0";
+      holder.style.left = "-9999px";
+      document.body.appendChild(holder);
+      holder.select();
+      let copied = false;
       try{
-        await navigator.clipboard.writeText(DATA.verificationId);
-        openModal("Copied the Verification ID to clipboard.");
-      }catch{
-        openModal("Could not copy automatically. You can manually copy the Verification ID.");
+        copied = document.execCommand("copy");
+      }catch(_){
+        copied = false;
       }
+      document.body.removeChild(holder);
+      return copied;
+    }
+
+    $("copyBtn").addEventListener("click", async () => {
+      let copied = false;
+      if (navigator.clipboard && navigator.clipboard.writeText) {
+        try{
+          await navigator.clipboard.writeText(DATA.verificationId);
+          copied = true;
+        }catch(_){
+          copied = false;
+        }
+      }
+      if (!copied) copied = copyWithSelection(DATA.verificationId);
+      openModal(copied
+        ? "Copied the Verification ID to clipboard."
+        : "Could not copy automatically. Select the Verification ID on the page and copy it manually.");
     });
 
     const confettiLayer = $("confetti");
