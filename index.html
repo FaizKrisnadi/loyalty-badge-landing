@@ -136,6 +136,12 @@
 
     .btn:active{ transform: translateY(1px); }
 
+    .btn:focus-visible,
+    a:focus-visible{
+      outline: 3px solid rgba(2,132,199,.55);
+      outline-offset: 2px;
+    }
+
     .btn.primary{
       border-color: var(--accent);
       color: var(--accent);
@@ -375,12 +381,12 @@
   <div class="wrap">
     <div class="topbar">
       <div class="issued">
-        <div class="avatar-wrap" aria-label="Recipient photo">
+        <div class="avatar-wrap">
           <picture>
             <source id="avatarSource" srcset="assets/partner-icon.webp" type="image/webp" />
             <img class="avatar-img" id="avatarImg" src="assets/partner-icon.png" width="44" height="44" alt="Recipient photo" />
           </picture>
-          <span class="avatar-fallback" id="avatarFallback" style="display:none;">PL</span>
+          <span class="avatar-fallback" id="avatarFallback" role="img" aria-label="Recipient initials" style="display:none;">PL</span>
         </div>
 
         <div class="issued-text">
@@ -452,7 +458,7 @@
             <div class="footer">
               <span>Verification ID:</span>
               <span class="code" id="verificationId">BADGE-2026-001</span>
-              <button class="btn" id="copyBtn" type="button">Copy</button>
+              <button class="btn" id="copyBtn" type="button" aria-label="Copy verification ID">Copy</button>
             </div>
           </div>
 
@@ -461,7 +467,7 @@
     </div>
   </div>
 
-  <div class="modal-backdrop" id="modalBackdrop" role="dialog" aria-modal="true" aria-labelledby="modalTitle" aria-describedby="modalBody">
+  <div class="modal-backdrop" id="modalBackdrop" role="dialog" aria-modal="true" aria-labelledby="modalTitle" aria-describedby="modalBody" aria-hidden="true">
     <div class="modal">
       <h3 id="modalTitle">Verification</h3>
       <p id="modalBody"></p>
@@ -572,6 +578,7 @@
     const modalBackdrop = $("modalBackdrop");
     const modalBody = $("modalBody");
     const closeModalBtn = $("closeModalBtn");
+    const pageWrap = document.querySelector(".wrap");
     let lastFocusedElement = null;
 
     function isModalOpen(){
@@ -582,12 +589,16 @@
       lastFocusedElement = document.activeElement instanceof HTMLElement ? document.activeElement : null;
       modalBody.textContent = text;
       modalBackdrop.style.display = "flex";
+      modalBackdrop.setAttribute("aria-hidden", "false");
       closeModalBtn.focus();
+      if (pageWrap) pageWrap.setAttribute("aria-hidden", "true");
     }
 
     function closeModal(){
-      if (!isModalOpen()) return;
+      if(!isModalOpen()) return;
       modalBackdrop.style.display = "none";
+      modalBackdrop.setAttribute("aria-hidden", "true");
+      if (pageWrap) pageWrap.removeAttribute("aria-hidden");
       if (lastFocusedElement && typeof lastFocusedElement.focus === "function") {
         lastFocusedElement.focus();
       }
